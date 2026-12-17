@@ -10,13 +10,19 @@ about="""
     """
 
 from tkinter import *
-from os import path, write
+from os import path
 import glob
 import time                             
 from time import sleep
 import vlc
 from threading import Thread, Timer
 import random
+
+PROJECT_DIR = path.dirname(path.abspath(__file__))
+
+
+def asset_path(*parts):
+    return path.join(PROJECT_DIR, 'assests', *parts)
 
 #FLAG para cerrar hilos y parar procesos
 ACTIVE=TRUE
@@ -37,7 +43,7 @@ P_space.place(x=0,y=0)
 
 
 def cargarMP3(nombre):# Cargar la musica en formato Mp3
-    return path.join('Música', nombre)#Se carga la ruta donde esta la música
+    return path.join(PROJECT_DIR, 'Música', nombre)#Se carga la ruta donde esta la música
 def reproducir_cancion(archivoMP3):
     global reproductor
     reproductor = vlc.MediaPlayer(archivoMP3)
@@ -63,12 +69,12 @@ music = reproducir_cancion(reproductor.music)
 
 ################################
 def img_load(name):
-    direction= path.join('assests',name)
+    direction= asset_path(name)
     img= PhotoImage(file=direction)
     return img
 ################################
 def load_sprite(patron):
-        frames = glob.glob('assests\\ship_player\\' + patron)
+        frames = glob.glob(asset_path('ship_player', patron))
         frames.sort()
         return load_Simage(frames,[])
 
@@ -127,10 +133,10 @@ def credits():
     C_credit.create_text(0,0,text=about,fill='Yellow',font='Terminal', anchor=NW)
     C_credit.place(x=0,y=0)
 
-    Sebas=PhotoImage(file="assests\Sebas.png")
+    Sebas=PhotoImage(file=asset_path('Sebas.png'))
     L_Foto1=Label(credit,image=Sebas).place(x=425,y=375)
 
-    Angelo=PhotoImage(file="assests\Angelo.png")
+    Angelo=PhotoImage(file=asset_path('Angelo.png'))
     L_Foto2=Label(credit,image=Angelo).place(x=40,y=375)
 
 
@@ -904,7 +910,7 @@ def level3():
 
 #Botones
 #Botones pantalla principal
-ship= img_load('ship_player\\tile001.png')
+ship= img_load(path.join('ship_player', 'tile001.png'))
 
 B_credits=Button(Space_p,bg='#41036e',text='Credits',font='Terminal',command=credits)
 B_credits.place(x=0,y=770)
