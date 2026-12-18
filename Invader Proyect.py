@@ -12,10 +12,7 @@ about="""
 from tkinter import *
 from os import path
 import glob
-import time                             
-from time import sleep
 import vlc
-from threading import Thread, Timer
 import random
 
 PROJECT_DIR = path.dirname(path.abspath(__file__))
@@ -211,29 +208,27 @@ def level1():
     Name_L.place(x=25,y=750)
 
 
-    def Reloj(seg,minu):#Se crea un reloj con recursividad para determinar el tiempo de la partida   
+    def Reloj(seg, minu):
         global Score, ACTIVE
-        if (ACTIVE):
-            sleep(1)#Cada segundo, le suma 1 a la variable seg
-            Score+=1
-            seg+=1
-            if seg==60:#Si la variable seg es 60, la variable minu le suma 1
-                minu+=1
-                seg=0
-                if minu==1:
-                    Reloj_L.config(text="Exit")
-                    final= Label(levelone, text="You win the level",font='Terminal',bg="#161d2f", fg="white")
-                    final.place(x=300, y=250)
-                    Reintentar_L=Button(levelone, text='Reintentar',font=("Comic Sans MS",10),command=Reintentar, width=10, height=2,bg="#1e0238",fg="white")
-                    Reintentar_L.place(x=360, y=350)
-                    Siguiente_L=Button(levelone, text='Siguiente Nivel',font=("Comic Sans MS",10),command=lvl2_win, width=10, height=2,bg="#1e0238",fg="white")
-                    Siguiente_L.place(x=360, y=450)
-                    ACTIVE=False 
-            Reloj_L.config(text="Tiempo:"+str(minu)+":"+str(seg))
-            Score_L.config(text="Puntos:" + str(Score))
-            Reloj(seg,minu)
-        
-    Thread(target=Reloj,args=[0,0]).start()
+        if not ACTIVE:
+            return
+        Score += 1
+        seg += 1
+        if seg == 60:
+            minu += 1
+            seg = 0
+        Reloj_L.config(text="Tiempo:" + str(minu) + ":" + str(seg))
+        Score_L.config(text="Puntos:" + str(Score))
+        if minu >= 1:
+            final = Label(levelone, text="You win the level", font='Terminal', bg="#161d2f", fg="white")
+            final.place(x=300, y=250)
+            Reintentar_L = Button(levelone, text='Reintentar', font=("Comic Sans MS", 10), command=Reintentar, width=10, height=2, bg="#1e0238", fg="white")
+            Reintentar_L.place(x=360, y=350)
+            Siguiente_L = Button(levelone, text='Siguiente Nivel', font=("Comic Sans MS", 10), command=lvl2_win, width=10, height=2, bg="#1e0238", fg="white")
+            Siguiente_L.place(x=360, y=450)
+            ACTIVE = False
+        else:
+            C_level1.after(1000, Reloj, seg, minu)
 
     def lvl2_win():
         stop_sound()
@@ -249,9 +244,8 @@ def level1():
             i=0
         if(ACTIVE):
             C_level1.itemconfig('ship',image=images[i])
-            time.sleep(0.1)
-            Thread(target=recursive_animation,args=(i+1,)).start()
-    Thread(target=recursive_animation,args=(0,)).start()    
+            C_level1.after(100, recursive_animation, i+1)
+    C_level1.after(100, recursive_animation, 0)
 
     def move_ship(event):
         if(ACTIVE):
@@ -283,16 +277,17 @@ def level1():
         if(ACTIVE):
             nonlocal Flag2
             if Flag2 == True:
-                time.sleep(26)
                 Salida_Rocas()
-                temporizador1()
-    Thread(target = temporizador1).start()
+                C_level1.after(26000, temporizador1)
+    C_level1.after(26000, temporizador1)
 
     def move_rockx(rock,x):
         global ship_life
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[0]>=740:
                 C_level1.move(rock,-10,0)
@@ -316,6 +311,8 @@ def level1():
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[1]>740:
                 C_level1.move(rock,0,-10)  
@@ -341,21 +338,21 @@ def level1():
             Roca1 = C_level1.create_image(coords[0]+Aleatorio2,coords[1]-Aleatorio1,anchor=NW,image=rock)
             Roca2 = C_level1.create_image(coords[0]-Aleatorio2,coords[1]-Aleatorio2,anchor=NW,image=rock)
             Roca3 = C_level1.create_image(coords[0]-Aleatorio1,coords[1]+Aleatorio1,anchor=NW,image=rock)
-            Thread(target=move_rockx,args=(Roca1,10,)).start()
-            Thread(target=move_rocky,args=(Roca1,10,)).start()
-            Thread(target=move_rockx,args=(Roca2,10,)).start()
-            Thread(target=move_rocky,args=(Roca2,10,)).start()
-            Thread(target=move_rockx,args=(Roca3,10,)).start()
-            Thread(target=move_rocky,args=(Roca3,10,)).start()
+            move_rockx(Roca1, 10)
+            move_rocky(Roca1, 10)
+            move_rockx(Roca2, 10)
+            move_rocky(Roca2, 10)
+            move_rockx(Roca3, 10)
+            move_rocky(Roca3, 10)
             
 
 
-    Thread(target=move_rockx,args=(Roca0,10,)).start()
-    Thread(target=move_rocky,args=(Roca0,10,)).start()
-    Thread(target=move_rockx,args=(Roca1,10,)).start()
-    Thread(target=move_rocky,args=(Roca1,10,)).start()
-    Thread(target=move_rockx,args=(Roca2,10,)).start()
-    Thread(target=move_rocky,args=(Roca2,10,)).start()
+    C_level1.after(100, move_rockx, Roca0, 10)
+    C_level1.after(100, move_rocky, Roca0, 10)
+    C_level1.after(100, move_rockx, Roca1, 10)
+    C_level1.after(100, move_rocky, Roca1, 10)
+    C_level1.after(100, move_rockx, Roca2, 10)
+    C_level1.after(100, move_rocky, Roca2, 10)
 
 
 
@@ -376,7 +373,7 @@ def level1():
         else:
             C_level1.after(100,Restart1)
                    
-    Thread(target=Restart1).start()
+    C_level1.after(100, Restart1)
 
     def Reintentar():
         stop_sound()
@@ -395,6 +392,7 @@ def level1():
     Score_L.place(x=740, y=10)
     Reloj_L= Label(levelone, text="Tiempo:0:0",bg="#161d2f", fg="white")
     Reloj_L.place(x=650, y=10)
+    C_level1.after(1000, Reloj, 0, 0)
 
     #####CERRAR VENTANA##############
     def closelevel1():
@@ -460,29 +458,27 @@ def level2():
     Name_L.place(x=25,y=750)
 
 
-    def Reloj(seg,minu):#Se crea un reloj con recursividad para determinar el tiempo de la partida   
+    def Reloj(seg, minu):
         global Score, ACTIVE
-        if (ACTIVE):
-            sleep(1)#Cada segundo, le suma 1 a la variable seg
-            Score+=3
-            seg+=1
-            if seg==60:#Si la variable seg es 60, la variable minu le suma 1
-                minu+=1
-                seg=0
-                if minu==1:
-                    Reloj_L.config(text="Exit")
-                    final= Label(levelone, text="You win the level",font='Terminal',bg="#161d2f", fg="white")
-                    final.place(x=300, y=250)
-                    Reintentar_L=Button(levelone, text='Reintentar',font=("Comic Sans MS",10),command=Reintentar, width=10, height=2,bg="#1e0238",fg="white")
-                    Reintentar_L.place(x=360, y=350)
-                    Siguiente_L=Button(levelone, text='Siguiente Nivel',font=("Comic Sans MS",10),command=lvl2_win, width=10, height=2,bg="#1e0238",fg="white")
-                    Siguiente_L.place(x=360, y=450)
-                    ACTIVE=False 
-            Reloj_L.config(text="Tiempo:"+str(minu)+":"+str(seg))
-            Score_L.config(text="Puntos:" + str(Score))
-            Reloj(seg,minu)
-        
-    Thread(target=Reloj,args=[0,0]).start()
+        if not ACTIVE:
+            return
+        Score += 3
+        seg += 1
+        if seg == 60:
+            minu += 1
+            seg = 0
+        Reloj_L.config(text="Tiempo:" + str(minu) + ":" + str(seg))
+        Score_L.config(text="Puntos:" + str(Score))
+        if minu >= 1:
+            final = Label(levelone, text="You win the level", font='Terminal', bg="#161d2f", fg="white")
+            final.place(x=300, y=250)
+            Reintentar_L = Button(levelone, text='Reintentar', font=("Comic Sans MS", 10), command=Reintentar, width=10, height=2, bg="#1e0238", fg="white")
+            Reintentar_L.place(x=360, y=350)
+            Siguiente_L = Button(levelone, text='Siguiente Nivel', font=("Comic Sans MS", 10), command=lvl2_win, width=10, height=2, bg="#1e0238", fg="white")
+            Siguiente_L.place(x=360, y=450)
+            ACTIVE = False
+        else:
+            C_level1.after(1000, Reloj, seg, minu)
     
     def lvl2_win():
         stop_sound()
@@ -500,9 +496,8 @@ def level2():
             i=0
         if(ACTIVE):
             C_level1.itemconfig('ship',image=images[i])
-            time.sleep(0.1)
-            Thread(target=recursive_animation,args=(i+1,)).start()
-    Thread(target=recursive_animation,args=(0,)).start()    
+            C_level1.after(100, recursive_animation, i+1)
+    C_level1.after(100, recursive_animation, 0)
 
     def move_ship(event):
         if(ACTIVE):
@@ -534,16 +529,17 @@ def level2():
         if(ACTIVE):
             nonlocal Flag2
             if Flag2 == True:
-                time.sleep(21)
                 Salida_Rocas()
-                temporizador1()
-    Thread(target = temporizador1).start()
+                C_level1.after(21000, temporizador1)
+    C_level1.after(21000, temporizador1)
 
     def move_rockx(rock,x):
         global ship_life
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[0]>=740:
                 C_level1.move(rock,-10,0)
@@ -567,6 +563,8 @@ def level2():
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[1]>740:
                 C_level1.move(rock,0,-10)  
@@ -592,21 +590,21 @@ def level2():
             Roca1 = C_level1.create_image(coords[0]+Aleatorio2,coords[1]-Aleatorio1,anchor=NW,image=rock)
             Roca2 = C_level1.create_image(coords[0]-Aleatorio2,coords[1]-Aleatorio2,anchor=NW,image=rock)
             Roca3 = C_level1.create_image(coords[0]-Aleatorio1,coords[1]+Aleatorio1,anchor=NW,image=rock)
-            Thread(target=move_rockx,args=(Roca1,10,)).start()
-            Thread(target=move_rocky,args=(Roca1,10,)).start()
-            Thread(target=move_rockx,args=(Roca2,10,)).start()
-            Thread(target=move_rocky,args=(Roca2,10,)).start()
-            Thread(target=move_rockx,args=(Roca3,10,)).start()
-            Thread(target=move_rocky,args=(Roca3,10,)).start()
+            move_rockx(Roca1, 10)
+            move_rocky(Roca1, 10)
+            move_rockx(Roca2, 10)
+            move_rocky(Roca2, 10)
+            move_rockx(Roca3, 10)
+            move_rocky(Roca3, 10)
             
 
 
-    Thread(target=move_rockx,args=(Roca0,10,)).start()
-    Thread(target=move_rocky,args=(Roca0,10,)).start()
-    Thread(target=move_rockx,args=(Roca1,10,)).start()
-    Thread(target=move_rocky,args=(Roca1,10,)).start()
-    Thread(target=move_rockx,args=(Roca2,10,)).start()
-    Thread(target=move_rocky,args=(Roca2,10,)).start()
+    C_level1.after(100, move_rockx, Roca0, 10)
+    C_level1.after(100, move_rocky, Roca0, 10)
+    C_level1.after(100, move_rockx, Roca1, 10)
+    C_level1.after(100, move_rocky, Roca1, 10)
+    C_level1.after(100, move_rockx, Roca2, 10)
+    C_level1.after(100, move_rocky, Roca2, 10)
 
 
 
@@ -627,7 +625,7 @@ def level2():
         else:
             C_level1.after(100,Restart1)
                    
-    Thread(target=Restart1).start()
+    C_level1.after(100, Restart1)
 
     def Reintentar():
         stop_sound()
@@ -646,6 +644,7 @@ def level2():
     Score_L.place(x=740, y=10)
     Reloj_L= Label(levelone, text="Tiempo:0:0",bg="#161d2f", fg="white")
     Reloj_L.place(x=650, y=10)
+    C_level1.after(1000, Reloj, 0, 0)
 
     #####CERRAR VENTANA##############
     def closelevel1():
@@ -707,29 +706,27 @@ def level3():
     Name_L.place(x=25,y=750)
 
 
-    def Reloj(seg,minu):#Se crea un reloj con recursividad para determinar el tiempo de la partida   
+    def Reloj(seg, minu):
         global Score, ACTIVE
-        if (ACTIVE):
-            sleep(1)#Cada segundo, le suma 1 a la variable seg
-            Score+=5
-            seg+=1
-            if seg==60:#Si la variable seg es 60, la variable minu le suma 1
-                minu+=1
-                seg=0
-                if minu==1:
-                    Reloj_L.config(text="Exit")
-                    final= Label(levelone, text="You win the level",font='Terminal',bg="#161d2f", fg="white")
-                    final.place(x=300, y=250)
-                    Reintentar_L=Button(levelone, text='Reintentar',font=("Comic Sans MS",10),command=Reintentar, width=10, height=2,bg="#1e0238",fg="white")
-                    Reintentar_L.place(x=360, y=350)
-                    Siguiente_L=Button(levelone, text='Volver',font=("Comic Sans MS",10),command=lvl2_win, width=10, height=2,bg="#1e0238",fg="white")
-                    Siguiente_L.place(x=360, y=450)
-                    ACTIVE=False 
-            Reloj_L.config(text="Tiempo:"+str(minu)+":"+str(seg))
-            Score_L.config(text="Puntos:" + str(Score))
-            Reloj(seg,minu)
-        
-    Thread(target=Reloj,args=[0,0]).start()
+        if not ACTIVE:
+            return
+        Score += 5
+        seg += 1
+        if seg == 60:
+            minu += 1
+            seg = 0
+        Reloj_L.config(text="Tiempo:" + str(minu) + ":" + str(seg))
+        Score_L.config(text="Puntos:" + str(Score))
+        if minu >= 1:
+            final = Label(levelone, text="You win the level", font='Terminal', bg="#161d2f", fg="white")
+            final.place(x=300, y=250)
+            Reintentar_L = Button(levelone, text='Reintentar', font=("Comic Sans MS", 10), command=Reintentar, width=10, height=2, bg="#1e0238", fg="white")
+            Reintentar_L.place(x=360, y=350)
+            Siguiente_L = Button(levelone, text='Volver', font=("Comic Sans MS", 10), command=lvl2_win, width=10, height=2, bg="#1e0238", fg="white")
+            Siguiente_L.place(x=360, y=450)
+            ACTIVE = False
+        else:
+            C_level1.after(1000, Reloj, seg, minu)
     
     def lvl2_win():
         levelone.destroy()
@@ -747,9 +744,8 @@ def level3():
             i=0
         if(ACTIVE):
             C_level1.itemconfig('ship',image=images[i])
-            time.sleep(0.1)
-            Thread(target=recursive_animation,args=(i+1,)).start()
-    Thread(target=recursive_animation,args=(0,)).start()    
+            C_level1.after(100, recursive_animation, i+1)
+    C_level1.after(100, recursive_animation, 0)
 
     def move_ship(event):
         if(ACTIVE):
@@ -781,16 +777,17 @@ def level3():
         if(ACTIVE):
             nonlocal Flag2
             if Flag2 == True:
-                time.sleep(17)
                 Salida_Rocas()
-                temporizador1()
-    Thread(target = temporizador1).start()
+                C_level1.after(17000, temporizador1)
+    C_level1.after(17000, temporizador1)
 
     def move_rockx(rock,x):
         global ship_life
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[0]>=740:
                 C_level1.move(rock,-10,0)
@@ -814,6 +811,8 @@ def level3():
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[1]>740:
                 C_level1.move(rock,0,-10)  
@@ -839,21 +838,21 @@ def level3():
             Roca1 = C_level1.create_image(coords[0]+Aleatorio2,coords[1]-Aleatorio1,anchor=NW,image=rock)
             Roca2 = C_level1.create_image(coords[0]-Aleatorio2,coords[1]-Aleatorio2,anchor=NW,image=rock)
             Roca3 = C_level1.create_image(coords[0]-Aleatorio1,coords[1]+Aleatorio1,anchor=NW,image=rock)
-            Thread(target=move_rockx,args=(Roca1,10,)).start()
-            Thread(target=move_rocky,args=(Roca1,10,)).start()
-            Thread(target=move_rockx,args=(Roca2,10,)).start()
-            Thread(target=move_rocky,args=(Roca2,10,)).start()
-            Thread(target=move_rockx,args=(Roca3,10,)).start()
-            Thread(target=move_rocky,args=(Roca3,10,)).start()
+            move_rockx(Roca1, 10)
+            move_rocky(Roca1, 10)
+            move_rockx(Roca2, 10)
+            move_rocky(Roca2, 10)
+            move_rockx(Roca3, 10)
+            move_rocky(Roca3, 10)
             
 
 
-    Thread(target=move_rockx,args=(Roca0,10,)).start()
-    Thread(target=move_rocky,args=(Roca0,10,)).start()
-    Thread(target=move_rockx,args=(Roca1,10,)).start()
-    Thread(target=move_rocky,args=(Roca1,10,)).start()
-    Thread(target=move_rockx,args=(Roca2,10,)).start()
-    Thread(target=move_rocky,args=(Roca2,10,)).start()
+    C_level1.after(100, move_rockx, Roca0, 10)
+    C_level1.after(100, move_rocky, Roca0, 10)
+    C_level1.after(100, move_rockx, Roca1, 10)
+    C_level1.after(100, move_rocky, Roca1, 10)
+    C_level1.after(100, move_rockx, Roca2, 10)
+    C_level1.after(100, move_rocky, Roca2, 10)
 
 
     def Restart1():
@@ -868,7 +867,7 @@ def level3():
         else:
             C_level1.after(100,Restart1)
                    
-    Thread(target=Restart1).start()
+    C_level1.after(100, Restart1)
 
     def Reintentar():
         global Score, ship_life
@@ -887,6 +886,7 @@ def level3():
     Score_L.place(x=740, y=10)
     Reloj_L= Label(levelone, text="Tiempo:0:0",bg="#161d2f", fg="white")
     Reloj_L.place(x=650, y=10)
+    C_level1.after(1000, Reloj, 0, 0)
 
     #####CERRAR VENTANA##############
     def closelevel1():
@@ -934,3 +934,4 @@ B_level3.place(x=350,y=500)
 
 Space_p.protocol('WM_DELETE_WINDOW',close)
 Space_p.mainloop()
+
