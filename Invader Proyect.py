@@ -12,7 +12,68 @@ about="""
 from tkinter import *
 from os import path
 import glob
-import vlc
+try:
+    import vlc
+except (ImportError, PermissionError):
+    # Bind to VLC's native library when Windows blocks python-vlc's .py file.
+    import ctypes
+    import os
+    _VLC_DIR = r"C:\Program Files\VideoLAN\VLC"
+    _vlc_dll_directory = os.add_dll_directory(_VLC_DIR)
+    _libvlc = ctypes.CDLL(os.path.join(_VLC_DIR, "libvlc.dll"))
+
+    _libvlc.libvlc_new.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
+    _libvlc.libvlc_new.restype = ctypes.c_void_p
+    _libvlc.libvlc_media_new_path.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    _libvlc.libvlc_media_new_path.restype = ctypes.c_void_p
+    _libvlc.libvlc_media_add_option.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    _libvlc.libvlc_media_player_new_from_media.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_media_player_new_from_media.restype = ctypes.c_void_p
+    _libvlc.libvlc_media_release.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_media_player_release.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_media_player_play.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_audio_set_volume.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    _libvlc.libvlc_media_player_stop.argtypes = [ctypes.c_void_p]
+
+    _vlc_instance = _libvlc.libvlc_new(0, None)
+    if not _vlc_instance:
+        raise RuntimeError("No se pudo iniciar el motor de audio VLC.")
+
+    class _WindowsMediaPlayer:
+        def __init__(self, media=None):
+            self.media = media
+            self.repeat = False
+            self.volume = 100
+            self.player = None
+
+        def audio_set_volume(self, volume):
+            self.volume = max(0, min(100, int(volume)))
+            if self.player:
+                _libvlc.libvlc_audio_set_volume(self.player, self.volume)
+
+        def play(self):
+            if not self.media:
+                return 0
+            media = _libvlc.libvlc_media_new_path(_vlc_instance, os.fsencode(self.media))
+            if not media:
+                raise OSError(f"VLC no pudo abrir el audio: {self.media}")
+            if self.repeat:
+                _libvlc.libvlc_media_add_option(media, b":input-repeat=999")
+            self.player = _libvlc.libvlc_media_player_new_from_media(media)
+            _libvlc.libvlc_media_release(media)
+            self.audio_set_volume(self.volume)
+            if not self.player or _libvlc.libvlc_media_player_play(self.player) == -1:
+                raise OSError(f"VLC no pudo reproducir el audio: {self.media}")
+            return 0
+
+        def stop(self):
+            if self.player:
+                _libvlc.libvlc_media_player_stop(self.player)
+                _libvlc.libvlc_media_player_release(self.player)
+                self.player = None
+
+    class vlc:
+        MediaPlayer = _WindowsMediaPlayer
 import random
 
 PROJECT_DIR = path.dirname(path.abspath(__file__))
@@ -44,16 +105,60 @@ def cargarMP3(nombre):# Cargar la musica en formato Mp3
 def reproducir_cancion(archivoMP3):
     global reproductor
     reproductor = vlc.MediaPlayer(archivoMP3)
-    reproductor.audio_set_volume(30)
+    reproductor.audio_set_volume(20)
+    if hasattr(reproductor, 'repeat'):
+        reproductor.repeat = True
     reproductor.play() 
 
 def reproducir_fx(archivoMP3):#Reproductor de música
-    vlc.MediaPlayer(archivoMP3).play()
+    efecto = vlc.MediaPlayer(archivoMP3)
+    efecto.audio_set_volume(15)
+    efecto.play()
+    Space_p.after(8000, efecto.stop)
 
 def stop_sound(): #Para sonidos, aunque se usa para parar la musica, los efectos se paran solos. 
     global reproductor
     if(isinstance(reproductor,vlc.MediaPlayer)):
         reproductor.stop()
+
+
+def enable_smooth_ship_movement(canvas, ship):
+    """Move with held arrow/WASD keys and keep diagonal speed consistent."""
+    pressed = set()
+    directions = {
+        "Up": (0, -1), "w": (0, -1), "W": (0, -1),
+        "Down": (0, 1), "s": (0, 1), "S": (0, 1),
+        "Left": (-1, 0), "a": (-1, 0), "A": (-1, 0),
+        "Right": (1, 0), "d": (1, 0), "D": (1, 0),
+    }
+
+    def key_down(event):
+        if event.keysym in directions:
+            pressed.add(event.keysym)
+
+    def key_up(event):
+        pressed.discard(event.keysym)
+
+    def move():
+        if not canvas.winfo_exists():
+            return
+        if ACTIVE and pressed:
+            dx = sum(directions[key][0] for key in pressed)
+            dy = sum(directions[key][1] for key in pressed)
+            magnitude = (dx * dx + dy * dy) ** 0.5
+            if magnitude:
+                speed = 4.5 / magnitude
+                x, y = canvas.coords(ship)
+                new_x = max(43, min(741, x + dx * speed))
+                new_y = max(65, min(754, y + dy * speed))
+                canvas.coords(ship, new_x, new_y)
+        canvas.after(16, move)
+
+    canvas.bind("<KeyPress>", key_down)
+    canvas.bind("<KeyRelease>", key_up)
+    canvas.bind("<FocusOut>", lambda _event: pressed.clear())
+    canvas.focus_set()
+    canvas.after(16, move)
 
 
 reproductor.music = cargarMP3('yu-gi-oh-duel-links-kalin-kessler-theme.mp3')
@@ -247,25 +352,7 @@ def level1():
             C_level1.after(100, recursive_animation, i+1)
     C_level1.after(100, recursive_animation, 0)
 
-    def move_ship(event):
-        if(ACTIVE):
-            if event.keysym =='Up':
-                if C_level1.coords(ship)[1]>65:
-                    C_level1.move(ship,0,-15)
-            elif event.keysym =='Down':
-                if C_level1.coords(ship)[1]<754:
-                    C_level1.move(ship,0,15)
-            elif event.keysym =='Left':
-                if C_level1.coords(ship)[0]>43:
-                    C_level1.move(ship,-15,0)
-            elif event.keysym =='Right':
-                if C_level1.coords(ship)[0]<741:
-                    C_level1.move(ship,15,0)
-
-    C_level1.bind_all('<KeyPress-Up>',move_ship)
-    C_level1.bind_all('<KeyPress-Down>',move_ship)
-    C_level1.bind_all('<KeyPress-Left>',move_ship)
-    C_level1.bind_all('<KeyPress-Right>',move_ship)
+    enable_smooth_ship_movement(C_level1, ship)
     
     rock= img_load('rock.png')
     Roca0 = C_level1.create_image(random.randint(0,400),random.randint(-10,0),anchor=NW,image=rock)
@@ -290,11 +377,11 @@ def level1():
             return
         if(ACTIVE):
             if Cor_rock[0]>=740:
-                C_level1.move(rock,-10,0)
-                C_level1.after(50,move_rockx,rock,-10)
+                C_level1.move(rock,-3.2,0)
+                C_level1.after(16,move_rockx,rock,-10)
             elif Cor_rock[0]<-10:
-                C_level1.move(rock,10,0)
-                C_level1.after(50,move_rockx,rock,10)
+                C_level1.move(rock,3.2,0)
+                C_level1.after(16,move_rockx,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -302,8 +389,8 @@ def level1():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life))   
             else:
-                C_level1.move(rock,x,0)
-                C_level1.after(63,move_rockx,rock,x)
+                C_level1.move(rock,x/3.2,0)
+                C_level1.after(16,move_rockx,rock,x)
     
     
     def move_rocky(rock,y):
@@ -315,11 +402,11 @@ def level1():
             return
         if(ACTIVE):
             if Cor_rock[1]>740:
-                C_level1.move(rock,0,-10)  
-                C_level1.after(50,move_rocky,rock,-10)
+                C_level1.move(rock,0,-3.2)  
+                C_level1.after(16,move_rocky,rock,-10)
             elif Cor_rock[1]<-10:
-                C_level1.move(rock,0,10)
-                C_level1.after(50,move_rocky,rock,10)
+                C_level1.move(rock,0,3.2)
+                C_level1.after(16,move_rocky,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -327,8 +414,8 @@ def level1():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life)) 
             else:
-                C_level1.move(rock,0,y)
-                C_level1.after(63,move_rocky,rock,y)
+                C_level1.move(rock,0,y/3.2)
+                C_level1.after(16,move_rocky,rock,y)
     
     def Salida_Rocas():
         Aleatorio1= random.randint(400,700)
@@ -499,25 +586,7 @@ def level2():
             C_level1.after(100, recursive_animation, i+1)
     C_level1.after(100, recursive_animation, 0)
 
-    def move_ship(event):
-        if(ACTIVE):
-            if event.keysym =='Up':
-                if C_level1.coords(ship)[1]>65:
-                    C_level1.move(ship,0,-15)
-            elif event.keysym =='Down':
-                if C_level1.coords(ship)[1]<754:
-                    C_level1.move(ship,0,15)
-            elif event.keysym =='Left':
-                if C_level1.coords(ship)[0]>43:
-                    C_level1.move(ship,-15,0)
-            elif event.keysym =='Right':
-                if C_level1.coords(ship)[0]<741:
-                    C_level1.move(ship,15,0)
-
-    C_level1.bind_all('<KeyPress-Up>',move_ship)
-    C_level1.bind_all('<KeyPress-Down>',move_ship)
-    C_level1.bind_all('<KeyPress-Left>',move_ship)
-    C_level1.bind_all('<KeyPress-Right>',move_ship)
+    enable_smooth_ship_movement(C_level1, ship)
     
     rock= img_load('rock.png')
     Roca0 = C_level1.create_image(random.randint(0,400),random.randint(-10,0),anchor=NW,image=rock)
@@ -542,11 +611,11 @@ def level2():
             return
         if(ACTIVE):
             if Cor_rock[0]>=740:
-                C_level1.move(rock,-10,0)
-                C_level1.after(50,move_rockx,rock,-10)
+                C_level1.move(rock,-3.2,0)
+                C_level1.after(16,move_rockx,rock,-10)
             elif Cor_rock[0]<-10:
-                C_level1.move(rock,10,0)
-                C_level1.after(50,move_rockx,rock,10)
+                C_level1.move(rock,3.2,0)
+                C_level1.after(16,move_rockx,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -554,8 +623,8 @@ def level2():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life))   
             else:
-                C_level1.move(rock,x,0)
-                C_level1.after(57,move_rockx,rock,x)
+                C_level1.move(rock,x/3.2,0)
+                C_level1.after(16,move_rockx,rock,x)
     
     
     def move_rocky(rock,y):
@@ -567,11 +636,11 @@ def level2():
             return
         if(ACTIVE):
             if Cor_rock[1]>740:
-                C_level1.move(rock,0,-10)  
-                C_level1.after(50,move_rocky,rock,-10)
+                C_level1.move(rock,0,-3.2)  
+                C_level1.after(16,move_rocky,rock,-10)
             elif Cor_rock[1]<-10:
-                C_level1.move(rock,0,10)
-                C_level1.after(50,move_rocky,rock,10)
+                C_level1.move(rock,0,3.2)
+                C_level1.after(16,move_rocky,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -579,8 +648,8 @@ def level2():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life)) 
             else:
-                C_level1.move(rock,0,y)
-                C_level1.after(57,move_rocky,rock,y)
+                C_level1.move(rock,0,y/3.2)
+                C_level1.after(16,move_rocky,rock,y)
     
     def Salida_Rocas():
         Aleatorio1= random.randint(400,700)
@@ -747,25 +816,7 @@ def level3():
             C_level1.after(100, recursive_animation, i+1)
     C_level1.after(100, recursive_animation, 0)
 
-    def move_ship(event):
-        if(ACTIVE):
-            if event.keysym =='Up':
-                if C_level1.coords(ship)[1]>65:
-                    C_level1.move(ship,0,-15)
-            elif event.keysym =='Down':
-                if C_level1.coords(ship)[1]<754:
-                    C_level1.move(ship,0,15)
-            elif event.keysym =='Left':
-                if C_level1.coords(ship)[0]>43:
-                    C_level1.move(ship,-15,0)
-            elif event.keysym =='Right':
-                if C_level1.coords(ship)[0]<741:
-                    C_level1.move(ship,15,0)
-
-    C_level1.bind_all('<KeyPress-Up>',move_ship)
-    C_level1.bind_all('<KeyPress-Down>',move_ship)
-    C_level1.bind_all('<KeyPress-Left>',move_ship)
-    C_level1.bind_all('<KeyPress-Right>',move_ship)
+    enable_smooth_ship_movement(C_level1, ship)
     
     rock= img_load('rock.png')
     Roca0 = C_level1.create_image(random.randint(0,400),random.randint(-10,0),anchor=NW,image=rock)
@@ -790,11 +841,11 @@ def level3():
             return
         if(ACTIVE):
             if Cor_rock[0]>=740:
-                C_level1.move(rock,-10,0)
-                C_level1.after(50,move_rockx,rock,-10)
+                C_level1.move(rock,-3.2,0)
+                C_level1.after(16,move_rockx,rock,-10)
             elif Cor_rock[0]<-10:
-                C_level1.move(rock,10,0)
-                C_level1.after(50,move_rockx,rock,10)
+                C_level1.move(rock,3.2,0)
+                C_level1.after(16,move_rockx,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -802,8 +853,8 @@ def level3():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life))   
             else:
-                C_level1.move(rock,x,0)
-                C_level1.after(47,move_rockx,rock,x)
+                C_level1.move(rock,x/3.2,0)
+                C_level1.after(16,move_rockx,rock,x)
     
     
     def move_rocky(rock,y):
@@ -815,11 +866,11 @@ def level3():
             return
         if(ACTIVE):
             if Cor_rock[1]>740:
-                C_level1.move(rock,0,-10)  
-                C_level1.after(50,move_rocky,rock,-10)
+                C_level1.move(rock,0,-3.2)  
+                C_level1.after(16,move_rocky,rock,-10)
             elif Cor_rock[1]<-10:
-                C_level1.move(rock,0,10)
-                C_level1.after(50,move_rocky,rock,10)
+                C_level1.move(rock,0,3.2)
+                C_level1.after(16,move_rocky,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -827,8 +878,8 @@ def level3():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life)) 
             else:
-                C_level1.move(rock,0,y)
-                C_level1.after(47,move_rocky,rock,y)
+                C_level1.move(rock,0,y/3.2)
+                C_level1.after(16,move_rocky,rock,y)
     
     def Salida_Rocas():
         Aleatorio1= random.randint(400,700)
@@ -934,4 +985,5 @@ B_level3.place(x=350,y=500)
 
 Space_p.protocol('WM_DELETE_WINDOW',close)
 Space_p.mainloop()
+
 
