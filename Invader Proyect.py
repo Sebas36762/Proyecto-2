@@ -10,13 +10,77 @@ about="""
     """
 
 from tkinter import *
-from os import path, write
+from os import path
 import glob
-import time                             
-from time import sleep
-import vlc
-from threading import Thread, Timer
+try:
+    import vlc
+except (ImportError, PermissionError):
+    # Bind to VLC's native library when Windows blocks python-vlc's .py file.
+    import ctypes
+    import os
+    _VLC_DIR = r"C:\Program Files\VideoLAN\VLC"
+    _vlc_dll_directory = os.add_dll_directory(_VLC_DIR)
+    _libvlc = ctypes.CDLL(os.path.join(_VLC_DIR, "libvlc.dll"))
+
+    _libvlc.libvlc_new.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
+    _libvlc.libvlc_new.restype = ctypes.c_void_p
+    _libvlc.libvlc_media_new_path.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    _libvlc.libvlc_media_new_path.restype = ctypes.c_void_p
+    _libvlc.libvlc_media_add_option.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    _libvlc.libvlc_media_player_new_from_media.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_media_player_new_from_media.restype = ctypes.c_void_p
+    _libvlc.libvlc_media_release.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_media_player_release.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_media_player_play.argtypes = [ctypes.c_void_p]
+    _libvlc.libvlc_audio_set_volume.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    _libvlc.libvlc_media_player_stop.argtypes = [ctypes.c_void_p]
+
+    _vlc_instance = _libvlc.libvlc_new(0, None)
+    if not _vlc_instance:
+        raise RuntimeError("No se pudo iniciar el motor de audio VLC.")
+
+    class _WindowsMediaPlayer:
+        def __init__(self, media=None):
+            self.media = media
+            self.repeat = False
+            self.volume = 100
+            self.player = None
+
+        def audio_set_volume(self, volume):
+            self.volume = max(0, min(100, int(volume)))
+            if self.player:
+                _libvlc.libvlc_audio_set_volume(self.player, self.volume)
+
+        def play(self):
+            if not self.media:
+                return 0
+            media = _libvlc.libvlc_media_new_path(_vlc_instance, os.fsencode(self.media))
+            if not media:
+                raise OSError(f"VLC no pudo abrir el audio: {self.media}")
+            if self.repeat:
+                _libvlc.libvlc_media_add_option(media, b":input-repeat=999")
+            self.player = _libvlc.libvlc_media_player_new_from_media(media)
+            _libvlc.libvlc_media_release(media)
+            self.audio_set_volume(self.volume)
+            if not self.player or _libvlc.libvlc_media_player_play(self.player) == -1:
+                raise OSError(f"VLC no pudo reproducir el audio: {self.media}")
+            return 0
+
+        def stop(self):
+            if self.player:
+                _libvlc.libvlc_media_player_stop(self.player)
+                _libvlc.libvlc_media_player_release(self.player)
+                self.player = None
+
+    class vlc:
+        MediaPlayer = _WindowsMediaPlayer
 import random
+
+PROJECT_DIR = path.dirname(path.abspath(__file__))
+
+
+def asset_path(*parts):
+    return path.join(PROJECT_DIR, 'assests', *parts)
 
 #FLAG para cerrar hilos y parar procesos
 ACTIVE=TRUE
@@ -37,20 +101,64 @@ P_space.place(x=0,y=0)
 
 
 def cargarMP3(nombre):# Cargar la musica en formato Mp3
-    return path.join('Música', nombre)#Se carga la ruta donde esta la música
+    return path.join(PROJECT_DIR, 'Música', nombre)#Se carga la ruta donde esta la música
 def reproducir_cancion(archivoMP3):
     global reproductor
     reproductor = vlc.MediaPlayer(archivoMP3)
-    reproductor.audio_set_volume(30)
+    reproductor.audio_set_volume(20)
+    if hasattr(reproductor, 'repeat'):
+        reproductor.repeat = True
     reproductor.play() 
 
 def reproducir_fx(archivoMP3):#Reproductor de música
-    vlc.MediaPlayer(archivoMP3).play()
+    efecto = vlc.MediaPlayer(archivoMP3)
+    efecto.audio_set_volume(15)
+    efecto.play()
+    Space_p.after(8000, efecto.stop)
 
 def stop_sound(): #Para sonidos, aunque se usa para parar la musica, los efectos se paran solos. 
     global reproductor
     if(isinstance(reproductor,vlc.MediaPlayer)):
         reproductor.stop()
+
+
+def enable_smooth_ship_movement(canvas, ship):
+    """Move with held arrow/WASD keys and keep diagonal speed consistent."""
+    pressed = set()
+    directions = {
+        "Up": (0, -1), "w": (0, -1), "W": (0, -1),
+        "Down": (0, 1), "s": (0, 1), "S": (0, 1),
+        "Left": (-1, 0), "a": (-1, 0), "A": (-1, 0),
+        "Right": (1, 0), "d": (1, 0), "D": (1, 0),
+    }
+
+    def key_down(event):
+        if event.keysym in directions:
+            pressed.add(event.keysym)
+
+    def key_up(event):
+        pressed.discard(event.keysym)
+
+    def move():
+        if not canvas.winfo_exists():
+            return
+        if ACTIVE and pressed:
+            dx = sum(directions[key][0] for key in pressed)
+            dy = sum(directions[key][1] for key in pressed)
+            magnitude = (dx * dx + dy * dy) ** 0.5
+            if magnitude:
+                speed = 4.5 / magnitude
+                x, y = canvas.coords(ship)
+                new_x = max(43, min(741, x + dx * speed))
+                new_y = max(65, min(754, y + dy * speed))
+                canvas.coords(ship, new_x, new_y)
+        canvas.after(16, move)
+
+    canvas.bind("<KeyPress>", key_down)
+    canvas.bind("<KeyRelease>", key_up)
+    canvas.bind("<FocusOut>", lambda _event: pressed.clear())
+    canvas.focus_set()
+    canvas.after(16, move)
 
 
 reproductor.music = cargarMP3('yu-gi-oh-duel-links-kalin-kessler-theme.mp3')
@@ -63,12 +171,12 @@ music = reproducir_cancion(reproductor.music)
 
 ################################
 def img_load(name):
-    direction= path.join('assests',name)
+    direction= asset_path(name)
     img= PhotoImage(file=direction)
     return img
 ################################
 def load_sprite(patron):
-        frames = glob.glob('assests\\ship_player\\' + patron)
+        frames = glob.glob(asset_path('ship_player', patron))
         frames.sort()
         return load_Simage(frames,[])
 
@@ -127,10 +235,10 @@ def credits():
     C_credit.create_text(0,0,text=about,fill='Yellow',font='Terminal', anchor=NW)
     C_credit.place(x=0,y=0)
 
-    Sebas=PhotoImage(file="assests\Sebas.png")
+    Sebas=PhotoImage(file=asset_path('Sebas.png'))
     L_Foto1=Label(credit,image=Sebas).place(x=425,y=375)
 
-    Angelo=PhotoImage(file="assests\Angelo.png")
+    Angelo=PhotoImage(file=asset_path('Angelo.png'))
     L_Foto2=Label(credit,image=Angelo).place(x=40,y=375)
 
 
@@ -205,29 +313,27 @@ def level1():
     Name_L.place(x=25,y=750)
 
 
-    def Reloj(seg,minu):#Se crea un reloj con recursividad para determinar el tiempo de la partida   
+    def Reloj(seg, minu):
         global Score, ACTIVE
-        if (ACTIVE):
-            sleep(1)#Cada segundo, le suma 1 a la variable seg
-            Score+=1
-            seg+=1
-            if seg==60:#Si la variable seg es 60, la variable minu le suma 1
-                minu+=1
-                seg=0
-                if minu==1:
-                    Reloj_L.config(text="Exit")
-                    final= Label(levelone, text="You win the level",font='Terminal',bg="#161d2f", fg="white")
-                    final.place(x=300, y=250)
-                    Reintentar_L=Button(levelone, text='Reintentar',font=("Comic Sans MS",10),command=Reintentar, width=10, height=2,bg="#1e0238",fg="white")
-                    Reintentar_L.place(x=360, y=350)
-                    Siguiente_L=Button(levelone, text='Siguiente Nivel',font=("Comic Sans MS",10),command=lvl2_win, width=10, height=2,bg="#1e0238",fg="white")
-                    Siguiente_L.place(x=360, y=450)
-                    ACTIVE=False 
-            Reloj_L.config(text="Tiempo:"+str(minu)+":"+str(seg))
-            Score_L.config(text="Puntos:" + str(Score))
-            Reloj(seg,minu)
-        
-    Thread(target=Reloj,args=[0,0]).start()
+        if not ACTIVE:
+            return
+        Score += 1
+        seg += 1
+        if seg == 60:
+            minu += 1
+            seg = 0
+        Reloj_L.config(text="Tiempo:" + str(minu) + ":" + str(seg))
+        Score_L.config(text="Puntos:" + str(Score))
+        if minu >= 1:
+            final = Label(levelone, text="You win the level", font='Terminal', bg="#161d2f", fg="white")
+            final.place(x=300, y=250)
+            Reintentar_L = Button(levelone, text='Reintentar', font=("Comic Sans MS", 10), command=Reintentar, width=10, height=2, bg="#1e0238", fg="white")
+            Reintentar_L.place(x=360, y=350)
+            Siguiente_L = Button(levelone, text='Siguiente Nivel', font=("Comic Sans MS", 10), command=lvl2_win, width=10, height=2, bg="#1e0238", fg="white")
+            Siguiente_L.place(x=360, y=450)
+            ACTIVE = False
+        else:
+            C_level1.after(1000, Reloj, seg, minu)
 
     def lvl2_win():
         stop_sound()
@@ -243,29 +349,10 @@ def level1():
             i=0
         if(ACTIVE):
             C_level1.itemconfig('ship',image=images[i])
-            time.sleep(0.1)
-            Thread(target=recursive_animation,args=(i+1,)).start()
-    Thread(target=recursive_animation,args=(0,)).start()    
+            C_level1.after(100, recursive_animation, i+1)
+    C_level1.after(100, recursive_animation, 0)
 
-    def move_ship(event):
-        if(ACTIVE):
-            if event.keysym =='Up':
-                if C_level1.coords(ship)[1]>65:
-                    C_level1.move(ship,0,-15)
-            elif event.keysym =='Down':
-                if C_level1.coords(ship)[1]<754:
-                    C_level1.move(ship,0,15)
-            elif event.keysym =='Left':
-                if C_level1.coords(ship)[0]>43:
-                    C_level1.move(ship,-15,0)
-            elif event.keysym =='Right':
-                if C_level1.coords(ship)[0]<741:
-                    C_level1.move(ship,15,0)
-
-    C_level1.bind_all('<KeyPress-Up>',move_ship)
-    C_level1.bind_all('<KeyPress-Down>',move_ship)
-    C_level1.bind_all('<KeyPress-Left>',move_ship)
-    C_level1.bind_all('<KeyPress-Right>',move_ship)
+    enable_smooth_ship_movement(C_level1, ship)
     
     rock= img_load('rock.png')
     Roca0 = C_level1.create_image(random.randint(0,400),random.randint(-10,0),anchor=NW,image=rock)
@@ -277,23 +364,24 @@ def level1():
         if(ACTIVE):
             nonlocal Flag2
             if Flag2 == True:
-                time.sleep(26)
                 Salida_Rocas()
-                temporizador1()
-    Thread(target = temporizador1).start()
+                C_level1.after(26000, temporizador1)
+    C_level1.after(26000, temporizador1)
 
     def move_rockx(rock,x):
         global ship_life
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[0]>=740:
-                C_level1.move(rock,-10,0)
-                C_level1.after(50,move_rockx,rock,-10)
+                C_level1.move(rock,-3.2,0)
+                C_level1.after(16,move_rockx,rock,-10)
             elif Cor_rock[0]<-10:
-                C_level1.move(rock,10,0)
-                C_level1.after(50,move_rockx,rock,10)
+                C_level1.move(rock,3.2,0)
+                C_level1.after(16,move_rockx,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -301,8 +389,8 @@ def level1():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life))   
             else:
-                C_level1.move(rock,x,0)
-                C_level1.after(63,move_rockx,rock,x)
+                C_level1.move(rock,x/3.2,0)
+                C_level1.after(16,move_rockx,rock,x)
     
     
     def move_rocky(rock,y):
@@ -310,13 +398,15 @@ def level1():
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[1]>740:
-                C_level1.move(rock,0,-10)  
-                C_level1.after(50,move_rocky,rock,-10)
+                C_level1.move(rock,0,-3.2)  
+                C_level1.after(16,move_rocky,rock,-10)
             elif Cor_rock[1]<-10:
-                C_level1.move(rock,0,10)
-                C_level1.after(50,move_rocky,rock,10)
+                C_level1.move(rock,0,3.2)
+                C_level1.after(16,move_rocky,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -324,8 +414,8 @@ def level1():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life)) 
             else:
-                C_level1.move(rock,0,y)
-                C_level1.after(63,move_rocky,rock,y)
+                C_level1.move(rock,0,y/3.2)
+                C_level1.after(16,move_rocky,rock,y)
     
     def Salida_Rocas():
         Aleatorio1= random.randint(400,700)
@@ -335,21 +425,21 @@ def level1():
             Roca1 = C_level1.create_image(coords[0]+Aleatorio2,coords[1]-Aleatorio1,anchor=NW,image=rock)
             Roca2 = C_level1.create_image(coords[0]-Aleatorio2,coords[1]-Aleatorio2,anchor=NW,image=rock)
             Roca3 = C_level1.create_image(coords[0]-Aleatorio1,coords[1]+Aleatorio1,anchor=NW,image=rock)
-            Thread(target=move_rockx,args=(Roca1,10,)).start()
-            Thread(target=move_rocky,args=(Roca1,10,)).start()
-            Thread(target=move_rockx,args=(Roca2,10,)).start()
-            Thread(target=move_rocky,args=(Roca2,10,)).start()
-            Thread(target=move_rockx,args=(Roca3,10,)).start()
-            Thread(target=move_rocky,args=(Roca3,10,)).start()
+            move_rockx(Roca1, 10)
+            move_rocky(Roca1, 10)
+            move_rockx(Roca2, 10)
+            move_rocky(Roca2, 10)
+            move_rockx(Roca3, 10)
+            move_rocky(Roca3, 10)
             
 
 
-    Thread(target=move_rockx,args=(Roca0,10,)).start()
-    Thread(target=move_rocky,args=(Roca0,10,)).start()
-    Thread(target=move_rockx,args=(Roca1,10,)).start()
-    Thread(target=move_rocky,args=(Roca1,10,)).start()
-    Thread(target=move_rockx,args=(Roca2,10,)).start()
-    Thread(target=move_rocky,args=(Roca2,10,)).start()
+    C_level1.after(100, move_rockx, Roca0, 10)
+    C_level1.after(100, move_rocky, Roca0, 10)
+    C_level1.after(100, move_rockx, Roca1, 10)
+    C_level1.after(100, move_rocky, Roca1, 10)
+    C_level1.after(100, move_rockx, Roca2, 10)
+    C_level1.after(100, move_rocky, Roca2, 10)
 
 
 
@@ -370,7 +460,7 @@ def level1():
         else:
             C_level1.after(100,Restart1)
                    
-    Thread(target=Restart1).start()
+    C_level1.after(100, Restart1)
 
     def Reintentar():
         stop_sound()
@@ -389,6 +479,7 @@ def level1():
     Score_L.place(x=740, y=10)
     Reloj_L= Label(levelone, text="Tiempo:0:0",bg="#161d2f", fg="white")
     Reloj_L.place(x=650, y=10)
+    C_level1.after(1000, Reloj, 0, 0)
 
     #####CERRAR VENTANA##############
     def closelevel1():
@@ -454,29 +545,27 @@ def level2():
     Name_L.place(x=25,y=750)
 
 
-    def Reloj(seg,minu):#Se crea un reloj con recursividad para determinar el tiempo de la partida   
+    def Reloj(seg, minu):
         global Score, ACTIVE
-        if (ACTIVE):
-            sleep(1)#Cada segundo, le suma 1 a la variable seg
-            Score+=3
-            seg+=1
-            if seg==60:#Si la variable seg es 60, la variable minu le suma 1
-                minu+=1
-                seg=0
-                if minu==1:
-                    Reloj_L.config(text="Exit")
-                    final= Label(levelone, text="You win the level",font='Terminal',bg="#161d2f", fg="white")
-                    final.place(x=300, y=250)
-                    Reintentar_L=Button(levelone, text='Reintentar',font=("Comic Sans MS",10),command=Reintentar, width=10, height=2,bg="#1e0238",fg="white")
-                    Reintentar_L.place(x=360, y=350)
-                    Siguiente_L=Button(levelone, text='Siguiente Nivel',font=("Comic Sans MS",10),command=lvl2_win, width=10, height=2,bg="#1e0238",fg="white")
-                    Siguiente_L.place(x=360, y=450)
-                    ACTIVE=False 
-            Reloj_L.config(text="Tiempo:"+str(minu)+":"+str(seg))
-            Score_L.config(text="Puntos:" + str(Score))
-            Reloj(seg,minu)
-        
-    Thread(target=Reloj,args=[0,0]).start()
+        if not ACTIVE:
+            return
+        Score += 3
+        seg += 1
+        if seg == 60:
+            minu += 1
+            seg = 0
+        Reloj_L.config(text="Tiempo:" + str(minu) + ":" + str(seg))
+        Score_L.config(text="Puntos:" + str(Score))
+        if minu >= 1:
+            final = Label(levelone, text="You win the level", font='Terminal', bg="#161d2f", fg="white")
+            final.place(x=300, y=250)
+            Reintentar_L = Button(levelone, text='Reintentar', font=("Comic Sans MS", 10), command=Reintentar, width=10, height=2, bg="#1e0238", fg="white")
+            Reintentar_L.place(x=360, y=350)
+            Siguiente_L = Button(levelone, text='Siguiente Nivel', font=("Comic Sans MS", 10), command=lvl2_win, width=10, height=2, bg="#1e0238", fg="white")
+            Siguiente_L.place(x=360, y=450)
+            ACTIVE = False
+        else:
+            C_level1.after(1000, Reloj, seg, minu)
     
     def lvl2_win():
         stop_sound()
@@ -494,29 +583,10 @@ def level2():
             i=0
         if(ACTIVE):
             C_level1.itemconfig('ship',image=images[i])
-            time.sleep(0.1)
-            Thread(target=recursive_animation,args=(i+1,)).start()
-    Thread(target=recursive_animation,args=(0,)).start()    
+            C_level1.after(100, recursive_animation, i+1)
+    C_level1.after(100, recursive_animation, 0)
 
-    def move_ship(event):
-        if(ACTIVE):
-            if event.keysym =='Up':
-                if C_level1.coords(ship)[1]>65:
-                    C_level1.move(ship,0,-15)
-            elif event.keysym =='Down':
-                if C_level1.coords(ship)[1]<754:
-                    C_level1.move(ship,0,15)
-            elif event.keysym =='Left':
-                if C_level1.coords(ship)[0]>43:
-                    C_level1.move(ship,-15,0)
-            elif event.keysym =='Right':
-                if C_level1.coords(ship)[0]<741:
-                    C_level1.move(ship,15,0)
-
-    C_level1.bind_all('<KeyPress-Up>',move_ship)
-    C_level1.bind_all('<KeyPress-Down>',move_ship)
-    C_level1.bind_all('<KeyPress-Left>',move_ship)
-    C_level1.bind_all('<KeyPress-Right>',move_ship)
+    enable_smooth_ship_movement(C_level1, ship)
     
     rock= img_load('rock.png')
     Roca0 = C_level1.create_image(random.randint(0,400),random.randint(-10,0),anchor=NW,image=rock)
@@ -528,23 +598,24 @@ def level2():
         if(ACTIVE):
             nonlocal Flag2
             if Flag2 == True:
-                time.sleep(21)
                 Salida_Rocas()
-                temporizador1()
-    Thread(target = temporizador1).start()
+                C_level1.after(21000, temporizador1)
+    C_level1.after(21000, temporizador1)
 
     def move_rockx(rock,x):
         global ship_life
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[0]>=740:
-                C_level1.move(rock,-10,0)
-                C_level1.after(50,move_rockx,rock,-10)
+                C_level1.move(rock,-3.2,0)
+                C_level1.after(16,move_rockx,rock,-10)
             elif Cor_rock[0]<-10:
-                C_level1.move(rock,10,0)
-                C_level1.after(50,move_rockx,rock,10)
+                C_level1.move(rock,3.2,0)
+                C_level1.after(16,move_rockx,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -552,8 +623,8 @@ def level2():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life))   
             else:
-                C_level1.move(rock,x,0)
-                C_level1.after(57,move_rockx,rock,x)
+                C_level1.move(rock,x/3.2,0)
+                C_level1.after(16,move_rockx,rock,x)
     
     
     def move_rocky(rock,y):
@@ -561,13 +632,15 @@ def level2():
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[1]>740:
-                C_level1.move(rock,0,-10)  
-                C_level1.after(50,move_rocky,rock,-10)
+                C_level1.move(rock,0,-3.2)  
+                C_level1.after(16,move_rocky,rock,-10)
             elif Cor_rock[1]<-10:
-                C_level1.move(rock,0,10)
-                C_level1.after(50,move_rocky,rock,10)
+                C_level1.move(rock,0,3.2)
+                C_level1.after(16,move_rocky,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -575,8 +648,8 @@ def level2():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life)) 
             else:
-                C_level1.move(rock,0,y)
-                C_level1.after(57,move_rocky,rock,y)
+                C_level1.move(rock,0,y/3.2)
+                C_level1.after(16,move_rocky,rock,y)
     
     def Salida_Rocas():
         Aleatorio1= random.randint(400,700)
@@ -586,21 +659,21 @@ def level2():
             Roca1 = C_level1.create_image(coords[0]+Aleatorio2,coords[1]-Aleatorio1,anchor=NW,image=rock)
             Roca2 = C_level1.create_image(coords[0]-Aleatorio2,coords[1]-Aleatorio2,anchor=NW,image=rock)
             Roca3 = C_level1.create_image(coords[0]-Aleatorio1,coords[1]+Aleatorio1,anchor=NW,image=rock)
-            Thread(target=move_rockx,args=(Roca1,10,)).start()
-            Thread(target=move_rocky,args=(Roca1,10,)).start()
-            Thread(target=move_rockx,args=(Roca2,10,)).start()
-            Thread(target=move_rocky,args=(Roca2,10,)).start()
-            Thread(target=move_rockx,args=(Roca3,10,)).start()
-            Thread(target=move_rocky,args=(Roca3,10,)).start()
+            move_rockx(Roca1, 10)
+            move_rocky(Roca1, 10)
+            move_rockx(Roca2, 10)
+            move_rocky(Roca2, 10)
+            move_rockx(Roca3, 10)
+            move_rocky(Roca3, 10)
             
 
 
-    Thread(target=move_rockx,args=(Roca0,10,)).start()
-    Thread(target=move_rocky,args=(Roca0,10,)).start()
-    Thread(target=move_rockx,args=(Roca1,10,)).start()
-    Thread(target=move_rocky,args=(Roca1,10,)).start()
-    Thread(target=move_rockx,args=(Roca2,10,)).start()
-    Thread(target=move_rocky,args=(Roca2,10,)).start()
+    C_level1.after(100, move_rockx, Roca0, 10)
+    C_level1.after(100, move_rocky, Roca0, 10)
+    C_level1.after(100, move_rockx, Roca1, 10)
+    C_level1.after(100, move_rocky, Roca1, 10)
+    C_level1.after(100, move_rockx, Roca2, 10)
+    C_level1.after(100, move_rocky, Roca2, 10)
 
 
 
@@ -621,7 +694,7 @@ def level2():
         else:
             C_level1.after(100,Restart1)
                    
-    Thread(target=Restart1).start()
+    C_level1.after(100, Restart1)
 
     def Reintentar():
         stop_sound()
@@ -640,6 +713,7 @@ def level2():
     Score_L.place(x=740, y=10)
     Reloj_L= Label(levelone, text="Tiempo:0:0",bg="#161d2f", fg="white")
     Reloj_L.place(x=650, y=10)
+    C_level1.after(1000, Reloj, 0, 0)
 
     #####CERRAR VENTANA##############
     def closelevel1():
@@ -701,29 +775,27 @@ def level3():
     Name_L.place(x=25,y=750)
 
 
-    def Reloj(seg,minu):#Se crea un reloj con recursividad para determinar el tiempo de la partida   
+    def Reloj(seg, minu):
         global Score, ACTIVE
-        if (ACTIVE):
-            sleep(1)#Cada segundo, le suma 1 a la variable seg
-            Score+=5
-            seg+=1
-            if seg==60:#Si la variable seg es 60, la variable minu le suma 1
-                minu+=1
-                seg=0
-                if minu==1:
-                    Reloj_L.config(text="Exit")
-                    final= Label(levelone, text="You win the level",font='Terminal',bg="#161d2f", fg="white")
-                    final.place(x=300, y=250)
-                    Reintentar_L=Button(levelone, text='Reintentar',font=("Comic Sans MS",10),command=Reintentar, width=10, height=2,bg="#1e0238",fg="white")
-                    Reintentar_L.place(x=360, y=350)
-                    Siguiente_L=Button(levelone, text='Volver',font=("Comic Sans MS",10),command=lvl2_win, width=10, height=2,bg="#1e0238",fg="white")
-                    Siguiente_L.place(x=360, y=450)
-                    ACTIVE=False 
-            Reloj_L.config(text="Tiempo:"+str(minu)+":"+str(seg))
-            Score_L.config(text="Puntos:" + str(Score))
-            Reloj(seg,minu)
-        
-    Thread(target=Reloj,args=[0,0]).start()
+        if not ACTIVE:
+            return
+        Score += 5
+        seg += 1
+        if seg == 60:
+            minu += 1
+            seg = 0
+        Reloj_L.config(text="Tiempo:" + str(minu) + ":" + str(seg))
+        Score_L.config(text="Puntos:" + str(Score))
+        if minu >= 1:
+            final = Label(levelone, text="You win the level", font='Terminal', bg="#161d2f", fg="white")
+            final.place(x=300, y=250)
+            Reintentar_L = Button(levelone, text='Reintentar', font=("Comic Sans MS", 10), command=Reintentar, width=10, height=2, bg="#1e0238", fg="white")
+            Reintentar_L.place(x=360, y=350)
+            Siguiente_L = Button(levelone, text='Volver', font=("Comic Sans MS", 10), command=lvl2_win, width=10, height=2, bg="#1e0238", fg="white")
+            Siguiente_L.place(x=360, y=450)
+            ACTIVE = False
+        else:
+            C_level1.after(1000, Reloj, seg, minu)
     
     def lvl2_win():
         levelone.destroy()
@@ -741,29 +813,10 @@ def level3():
             i=0
         if(ACTIVE):
             C_level1.itemconfig('ship',image=images[i])
-            time.sleep(0.1)
-            Thread(target=recursive_animation,args=(i+1,)).start()
-    Thread(target=recursive_animation,args=(0,)).start()    
+            C_level1.after(100, recursive_animation, i+1)
+    C_level1.after(100, recursive_animation, 0)
 
-    def move_ship(event):
-        if(ACTIVE):
-            if event.keysym =='Up':
-                if C_level1.coords(ship)[1]>65:
-                    C_level1.move(ship,0,-15)
-            elif event.keysym =='Down':
-                if C_level1.coords(ship)[1]<754:
-                    C_level1.move(ship,0,15)
-            elif event.keysym =='Left':
-                if C_level1.coords(ship)[0]>43:
-                    C_level1.move(ship,-15,0)
-            elif event.keysym =='Right':
-                if C_level1.coords(ship)[0]<741:
-                    C_level1.move(ship,15,0)
-
-    C_level1.bind_all('<KeyPress-Up>',move_ship)
-    C_level1.bind_all('<KeyPress-Down>',move_ship)
-    C_level1.bind_all('<KeyPress-Left>',move_ship)
-    C_level1.bind_all('<KeyPress-Right>',move_ship)
+    enable_smooth_ship_movement(C_level1, ship)
     
     rock= img_load('rock.png')
     Roca0 = C_level1.create_image(random.randint(0,400),random.randint(-10,0),anchor=NW,image=rock)
@@ -775,23 +828,24 @@ def level3():
         if(ACTIVE):
             nonlocal Flag2
             if Flag2 == True:
-                time.sleep(17)
                 Salida_Rocas()
-                temporizador1()
-    Thread(target = temporizador1).start()
+                C_level1.after(17000, temporizador1)
+    C_level1.after(17000, temporizador1)
 
     def move_rockx(rock,x):
         global ship_life
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[0]>=740:
-                C_level1.move(rock,-10,0)
-                C_level1.after(50,move_rockx,rock,-10)
+                C_level1.move(rock,-3.2,0)
+                C_level1.after(16,move_rockx,rock,-10)
             elif Cor_rock[0]<-10:
-                C_level1.move(rock,10,0)
-                C_level1.after(50,move_rockx,rock,10)
+                C_level1.move(rock,3.2,0)
+                C_level1.after(16,move_rockx,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -799,8 +853,8 @@ def level3():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life))   
             else:
-                C_level1.move(rock,x,0)
-                C_level1.after(47,move_rockx,rock,x)
+                C_level1.move(rock,x/3.2,0)
+                C_level1.after(16,move_rockx,rock,x)
     
     
     def move_rocky(rock,y):
@@ -808,13 +862,15 @@ def level3():
         Cor_rock= C_level1.coords(rock)
         Roca_box= C_level1.bbox(rock)
         Ship_box= C_level1.bbox(ship)
+        if not ACTIVE or not Cor_rock or Roca_box is None or Ship_box is None:
+            return
         if(ACTIVE):
             if Cor_rock[1]>740:
-                C_level1.move(rock,0,-10)  
-                C_level1.after(50,move_rocky,rock,-10)
+                C_level1.move(rock,0,-3.2)  
+                C_level1.after(16,move_rocky,rock,-10)
             elif Cor_rock[1]<-10:
-                C_level1.move(rock,0,10)
-                C_level1.after(50,move_rocky,rock,10)
+                C_level1.move(rock,0,3.2)
+                C_level1.after(16,move_rocky,rock,10)
             elif Roca_box[0]<Ship_box[2] and Roca_box[2]>Ship_box[0] and Roca_box[1]<Ship_box[3]<Roca_box[3] and Roca_box[3] > Roca_box[1]:
                 C_level1.delete(rock)
                 reproducir_fx(cargarMP3('golpe.mp3'))
@@ -822,8 +878,8 @@ def level3():
                     ship_life-=1
                     Nave_life_l1.config(text="❤:" + str(ship_life)) 
             else:
-                C_level1.move(rock,0,y)
-                C_level1.after(47,move_rocky,rock,y)
+                C_level1.move(rock,0,y/3.2)
+                C_level1.after(16,move_rocky,rock,y)
     
     def Salida_Rocas():
         Aleatorio1= random.randint(400,700)
@@ -833,21 +889,21 @@ def level3():
             Roca1 = C_level1.create_image(coords[0]+Aleatorio2,coords[1]-Aleatorio1,anchor=NW,image=rock)
             Roca2 = C_level1.create_image(coords[0]-Aleatorio2,coords[1]-Aleatorio2,anchor=NW,image=rock)
             Roca3 = C_level1.create_image(coords[0]-Aleatorio1,coords[1]+Aleatorio1,anchor=NW,image=rock)
-            Thread(target=move_rockx,args=(Roca1,10,)).start()
-            Thread(target=move_rocky,args=(Roca1,10,)).start()
-            Thread(target=move_rockx,args=(Roca2,10,)).start()
-            Thread(target=move_rocky,args=(Roca2,10,)).start()
-            Thread(target=move_rockx,args=(Roca3,10,)).start()
-            Thread(target=move_rocky,args=(Roca3,10,)).start()
+            move_rockx(Roca1, 10)
+            move_rocky(Roca1, 10)
+            move_rockx(Roca2, 10)
+            move_rocky(Roca2, 10)
+            move_rockx(Roca3, 10)
+            move_rocky(Roca3, 10)
             
 
 
-    Thread(target=move_rockx,args=(Roca0,10,)).start()
-    Thread(target=move_rocky,args=(Roca0,10,)).start()
-    Thread(target=move_rockx,args=(Roca1,10,)).start()
-    Thread(target=move_rocky,args=(Roca1,10,)).start()
-    Thread(target=move_rockx,args=(Roca2,10,)).start()
-    Thread(target=move_rocky,args=(Roca2,10,)).start()
+    C_level1.after(100, move_rockx, Roca0, 10)
+    C_level1.after(100, move_rocky, Roca0, 10)
+    C_level1.after(100, move_rockx, Roca1, 10)
+    C_level1.after(100, move_rocky, Roca1, 10)
+    C_level1.after(100, move_rockx, Roca2, 10)
+    C_level1.after(100, move_rocky, Roca2, 10)
 
 
     def Restart1():
@@ -862,7 +918,7 @@ def level3():
         else:
             C_level1.after(100,Restart1)
                    
-    Thread(target=Restart1).start()
+    C_level1.after(100, Restart1)
 
     def Reintentar():
         global Score, ship_life
@@ -881,6 +937,7 @@ def level3():
     Score_L.place(x=740, y=10)
     Reloj_L= Label(levelone, text="Tiempo:0:0",bg="#161d2f", fg="white")
     Reloj_L.place(x=650, y=10)
+    C_level1.after(1000, Reloj, 0, 0)
 
     #####CERRAR VENTANA##############
     def closelevel1():
@@ -904,7 +961,7 @@ def level3():
 
 #Botones
 #Botones pantalla principal
-ship= img_load('ship_player\\tile001.png')
+ship= img_load(path.join('ship_player', 'tile001.png'))
 
 B_credits=Button(Space_p,bg='#41036e',text='Credits',font='Terminal',command=credits)
 B_credits.place(x=0,y=770)
@@ -928,3 +985,5 @@ B_level3.place(x=350,y=500)
 
 Space_p.protocol('WM_DELETE_WINDOW',close)
 Space_p.mainloop()
+
+
